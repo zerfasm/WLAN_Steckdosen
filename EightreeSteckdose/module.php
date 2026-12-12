@@ -38,12 +38,21 @@ class EightreeSteckdose extends IPSModule
         $this->RegisterPropertyString('ScheduleOnTime', '{"hour":7,"minute":0,"second":0}');
         $this->RegisterPropertyString('ScheduleOffTime', '{"hour":22,"minute":0,"second":0}');
 
+        // Dämmerungsschaltung
+        $this->RegisterPropertyInteger('AstroOnOffset', 0);
+        $this->RegisterPropertyInteger('AstroOffMode', 0); // 0 = Sonnenaufgang, 1 = feste Uhrzeit
+        $this->RegisterPropertyInteger('AstroOffOffset', 0);
+        $this->RegisterPropertyString('AstroOffTime', '{"hour":23,"minute":0,"second":0}');
+        $this->RegisterPropertyFloat('Latitude', 0.0);
+        $this->RegisterPropertyFloat('Longitude', 0.0);
+
         // Abwesenheit
         $this->RegisterPropertyInteger('PresenceVariable', 0);
         $this->RegisterPropertyBoolean('PresenceInverted', false);
 
         $this->RegisterAttributeString('DetectedVersion', '');
         $this->RegisterAttributeBoolean('IsAbsent', false);
+        $this->RegisterAttributeInteger('AstroNextAction', -1);
         $this->RegisterAttributeInteger('StateBeforeAbsence', -1);
         $this->RegisterAttributeInteger('RegisteredPresenceVariable', 0);
         $this->RegisterAttributeBoolean('HasEnergy', false);
@@ -54,6 +63,7 @@ class EightreeSteckdose extends IPSModule
 
         $this->RegisterTimer('Update', 0, 'ETS_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('AutoOff', 0, 'ETS_AutoOff($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('Astro', 0, 'ETS_AstroTimer($_IPS[\'TARGET\']);');
     }
 
     public function ApplyChanges()
@@ -70,6 +80,10 @@ class EightreeSteckdose extends IPSModule
 
         $this->MaintainEnergyVariables($this->ReadAttributeBoolean('HasEnergy'));
         $this->SetupAbsence();
+        $this->RegisterVariableBoolean('ASTRO_ACTIVE', 'Dämmerungsschaltung aktiv', '~Switch', 5);
+        $this->EnableAction('ASTRO_ACTIVE');
+        $this->RegisterVariableString('ASTRO_NEXT', 'Nächste Dämmerungsschaltung', '', 6);
+        $this->ScheduleAstroTimer();
 
         $deviceId = trim($this->ReadPropertyString('DeviceID'));
         $key = $this->ReadPropertyString('LocalKey');
@@ -101,6 +115,17 @@ class EightreeSteckdose extends IPSModule
                 break;
             case 'SCHEDULE_ACTIVE':
                 $this->SetScheduleActive((bool) $Value);
+                break;
+            case 'ASTRO_ACTIVE':
+                $this->SetValue('ASTRO_ACTIVE', (bool) $Value);
+                $this->ScheduleAstroTimer();
+                if ($Value) {
+                    // sofort den aktuell passenden Zustand herstellen (nachts an, tagsüber aus)
+                    $current = $this->AstroCurrentState();
+                    if ($current !== null) {
+                        $this->ScheduleSwitch($current);
+                    }
+                }
                 break;
             case 'ABSENCE_MODE':
                 $this->SetValue('ABSENCE_MODE', (int) $Value);
@@ -150,6 +175,32 @@ class EightreeSteckdose extends IPSModule
             return false;
         }
         return $this->SetState($State);
+    }
+
+    /** Wird vom Timer der Dämmerungsschaltung aufgerufen. */
+    public function AstroTimer()
+    {
+        $action = $this->ReadAttributeInteger('AstroNextAction');
+        if ($this->GetValue('ASTRO_ACTIVE') && $action >= 0) {
+            $this->SendDebug('Dämmerung', $action === 1 ? 'Einschalten' : 'Ausschalten', 0);
+            $this->ScheduleSwitch($action === 1);
+        }
+        $this->ScheduleAstroTimer();
+    }
+
+    /** Zeigt die nächsten Schaltzeiten der Dämmerungsschaltung (für den Test-Button). */
+    public function ShowAstroTimes()
+    {
+        $events = $this->AstroEvents(time() - 60, 3);
+        if (count($events) === 0) {
+            echo 'Kein Standort bekannt. Bitte Standort im Location Control oder hier Breiten-/Längengrad eintragen.';
+            return;
+        }
+        $out = [];
+        foreach ($events as $e) {
+            $out[] = date('d.m. H:i', $e[0]) . ' ' . ($e[1] === 1 ? 'EIN' : 'AUS');
+        }
+        echo "Nächste Schaltzeiten:\n" . implode("\n", $out);
     }
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
@@ -365,6 +416,99 @@ class EightreeSteckdose extends IPSModule
         if ($changed) {
             IPS_ApplyChanges($archiveID);
         }
+    }
+
+    // ----------------------------------------------------------------------
+    // Dämmerungsschaltung
+    // ----------------------------------------------------------------------
+
+    private function GetCoordinates(): ?array
+    {
+        $lat = $this->ReadPropertyFloat('Latitude');
+        $lon = $this->ReadPropertyFloat('Longitude');
+        if ($lat != 0.0 || $lon != 0.0) {
+            return [$lat, $lon];
+        }
+        foreach (IPS_GetInstanceListByModuleID('{45E97A63-F870-408A-B259-2933F7EABF74}') as $lid) {
+            $loc = @IPS_GetProperty($lid, 'Location');
+            if (is_string($loc) && $loc !== '') {
+                $j = json_decode($loc, true);
+                if (isset($j['latitude'], $j['longitude'])) {
+                    return [(float) $j['latitude'], (float) $j['longitude']];
+                }
+            }
+            $la = @IPS_GetProperty($lid, 'Latitude');
+            $lo = @IPS_GetProperty($lid, 'Longitude');
+            if (is_numeric($la) && is_numeric($lo) && ($la != 0 || $lo != 0)) {
+                return [(float) $la, (float) $lo];
+            }
+        }
+        return null;
+    }
+
+    /** Liefert sortierte Schaltzeitpunkte [timestamp, 1=ein/0=aus] ab $from für $days Tage (beginnend am Vortag). */
+    private function AstroEvents(int $from, int $days): array
+    {
+        $coords = $this->GetCoordinates();
+        if ($coords === null) {
+            return [];
+        }
+        $events = [];
+        $offTime = json_decode($this->ReadPropertyString('AstroOffTime'), true) ?: ['hour' => 23, 'minute' => 0, 'second' => 0];
+        for ($d = -1; $d <= $days; $d++) {
+            $noon = mktime(12, 0, 0, (int) date('n', $from), (int) date('j', $from) + $d, (int) date('Y', $from));
+            $sun = date_sun_info($noon, $coords[0], $coords[1]);
+            if (is_int($sun['sunset'])) {
+                $events[] = [$sun['sunset'] + $this->ReadPropertyInteger('AstroOnOffset') * 60, 1];
+            }
+            if ($this->ReadPropertyInteger('AstroOffMode') === 1) {
+                $events[] = [mktime((int) $offTime['hour'], (int) $offTime['minute'], (int) ($offTime['second'] ?? 0), (int) date('n', $noon), (int) date('j', $noon), (int) date('Y', $noon)), 0];
+            } elseif (is_int($sun['sunrise'])) {
+                $events[] = [$sun['sunrise'] + $this->ReadPropertyInteger('AstroOffOffset') * 60, 0];
+            }
+        }
+        usort($events, function ($a, $b) {
+            return $a[0] <=> $b[0];
+        });
+        return array_values(array_filter($events, function ($e) use ($from) {
+            return $e[0] > $from;
+        }));
+    }
+
+    /** Zustand, den die Dämmerungsschaltung jetzt hätte (letzter vergangener Schaltpunkt). */
+    private function AstroCurrentState(): ?bool
+    {
+        $now = time();
+        $last = null;
+        foreach ($this->AstroEvents($now - 2 * 86400, 3) as $e) {
+            if ($e[0] <= $now) {
+                $last = $e;
+            }
+        }
+        return $last === null ? null : ($last[1] === 1);
+    }
+
+    private function ScheduleAstroTimer(): void
+    {
+        if (!@$this->GetIDForIdent('ASTRO_ACTIVE') || !$this->GetValue('ASTRO_ACTIVE')) {
+            $this->SetTimerInterval('Astro', 0);
+            $this->WriteAttributeInteger('AstroNextAction', -1);
+            if (@$this->GetIDForIdent('ASTRO_NEXT')) {
+                $this->SetValue('ASTRO_NEXT', 'inaktiv');
+            }
+            return;
+        }
+        $events = $this->AstroEvents(time() + 5, 2);
+        if (count($events) === 0) {
+            $this->SetTimerInterval('Astro', 0);
+            $this->WriteAttributeInteger('AstroNextAction', -1);
+            $this->SetValue('ASTRO_NEXT', 'Standort fehlt');
+            return;
+        }
+        [$ts, $action] = $events[0];
+        $this->WriteAttributeInteger('AstroNextAction', $action);
+        $this->SetTimerInterval('Astro', max(1000, ($ts - time()) * 1000));
+        $this->SetValue('ASTRO_NEXT', date('d.m. H:i', $ts) . ($action === 1 ? ' ein' : ' aus'));
     }
 
     // ----------------------------------------------------------------------

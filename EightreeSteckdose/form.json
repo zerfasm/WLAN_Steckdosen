@@ -25,6 +25,31 @@
             ]
         },
         {
+            "type": "ExpansionPanel", "caption": "Dämmerungsschaltung (Sonnenuntergang ein / Sonnenaufgang aus)",
+            "items": [
+                { "type": "Label", "caption": "Ein-/Ausschalten über die Variable \"Dämmerungsschaltung aktiv\". Funktioniert zusätzlich zum Wochenplan – wenn beide aktiv sind, gilt jeweils der zuletzt fällige Schaltbefehl." },
+                { "type": "NumberSpinner", "name": "AstroOnOffset", "caption": "Einschalten: Versatz zum Sonnenuntergang", "suffix": "Minuten (negativ = früher)" },
+                {
+                    "type": "Select", "name": "AstroOffMode", "caption": "Ausschalten bei",
+                    "options": [
+                        { "caption": "Sonnenaufgang", "value": 0 },
+                        { "caption": "fester Uhrzeit", "value": 1 }
+                    ]
+                },
+                { "type": "NumberSpinner", "name": "AstroOffOffset", "caption": "Ausschalten: Versatz zum Sonnenaufgang", "suffix": "Minuten (negativ = früher)" },
+                { "type": "SelectTime", "name": "AstroOffTime", "caption": "Ausschalten um (bei fester Uhrzeit)" },
+                { "type": "Label", "caption": "Standort: wird aus dem Location Control (Kern Instanzen) übernommen. Nur ausfüllen, falls dort keiner hinterlegt ist:" },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        { "type": "NumberSpinner", "name": "Latitude", "caption": "Breitengrad", "digits": 4 },
+                        { "type": "NumberSpinner", "name": "Longitude", "caption": "Längengrad", "digits": 4 }
+                    ]
+                },
+                { "type": "Button", "caption": "Nächste Schaltzeiten anzeigen", "onClick": "ETS_ShowAstroTimes($id);" }
+            ]
+        },
+        {
             "type": "ExpansionPanel", "caption": "Abwesenheit",
             "items": [
                 { "type": "SelectVariable", "name": "PresenceVariable", "caption": "Anwesenheits-Variable (Boolean)" },

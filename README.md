@@ -5,6 +5,7 @@ Steuert Eightree-WLAN-Steckdosen **lokal im Heimnetz** (ohne Cloud beim Schalten
 - Suche im WLAN und Anlegen per Haken (Konfigurator)
 - Ein/Aus-Variable, Status-Abfrage alle 15 s
 - **Wochenplan je Steckdose** (Symcon-Wochenplan, in Konsole und Visualisierung bearbeitbar)
+- **Dämmerungsschaltung je Steckdose**: bei Sonnenuntergang ein, bei Sonnenaufgang (oder fester Uhrzeit) aus, mit Versatz in Minuten
 - **Abwesenheit**: Variable „Bei Abwesenheit“ (unverändert / ausschalten / einschalten)
 - **Strommessung** (nur Modelle mit Messung): Leistung (W), Strom (A), Spannung (V), Verbrauch (kWh), automatisch im Archiv geloggt
 
@@ -63,6 +64,8 @@ Die Suche lauscht auf die UDP-Broadcasts der Dosen (Ports 6666, 6667, 7000). Wen
 | Status | Ein/Aus (schaltbar) |
 | Zeitplan aktiv | schaltet den Wochenplan dieser Dose ein/aus |
 | Wochenplan | Symcon-Wochenplan mit den Aktionen „An“/„Aus“ – Zeiten frei pro Wochentag einstellbar |
+| Dämmerungsschaltung aktiv | schaltet die Sonnenuntergang/-aufgang-Automatik dieser Dose ein/aus |
+| Nächste Dämmerungsschaltung | zeigt den nächsten Schaltzeitpunkt |
 | Bei Abwesenheit | unverändert / ausschalten / einschalten |
 | Leistung, Verbrauch, Strom, Spannung | nur bei Dosen mit Messung, werden automatisch angelegt und archiviert |
 
@@ -70,6 +73,14 @@ Die Suche lauscht auf die UDP-Broadcasts der Dosen (Ports 6666, 6667, 7000). Wen
 Bei Abwesenheit schaltet die Dose wie eingestellt und der Wochenplan wird ignoriert. Bei Rückkehr gilt wieder der Zustand vor der Abwesenheit bzw. der zuletzt geplante Zustand.
 
 **Wochenplan:** Beim Anlegen entsteht ein Plan Mo–So mit Ein um 07:00 und Aus um 22:00 – er ist zunächst **inaktiv**. Zeiten im Wochenplan anpassen und „Zeitplan aktiv“ einschalten.
+
+**Dämmerungsschaltung:** In der Instanz unter „Dämmerungsschaltung“ einstellen:
+- Einschalten bei Sonnenuntergang, Versatz in Minuten (z. B. -30 = eine halbe Stunde vorher)
+- Ausschalten bei Sonnenaufgang (mit Versatz) **oder** zu einer festen Uhrzeit (z. B. 23:00)
+- Der Standort kommt aus dem Location Control von Symcon (Kern Instanzen → Location). Nur falls dort keiner hinterlegt ist, Breiten-/Längengrad in der Instanz eintragen.
+- „Nächste Schaltzeiten anzeigen“ prüft die Berechnung. Beim Aktivieren wird sofort der passende Zustand gesetzt (nachts an, tagsüber aus).
+
+Wochenplan und Dämmerungsschaltung lassen sich je Dose einzeln oder gemeinsam nutzen. Sind beide aktiv, gilt jeweils der zuletzt fällige Schaltbefehl. Bei Abwesenheit (Modus aus/ein) werden beide ignoriert.
 
 **Verbrauch:** Wird aus der gemessenen Leistung aufsummiert (kWh) und im Archiv als Zähler geloggt, sodass Tages-/Monatswerte im Graphen erscheinen.
 
