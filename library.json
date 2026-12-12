@@ -1,0 +1,12 @@
+{
+    "id": "{AFFACDFF-B6A4-4644-B13F-AB294B0D228F}",
+    "name": "Eightree WLAN-Steckdosen (Tuya lokal)",
+    "author": "Zerfasm",
+    "url": "",
+    "compatibility": {
+        "version": "6.0"
+    },
+    "version": "1.2",
+    "build": 3,
+    "date": 1765411200
+}

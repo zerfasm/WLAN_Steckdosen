@@ -1,0 +1,15 @@
+{
+    "id": "{88CAF1AC-ADC3-424E-8AAC-87F67E40A26E}",
+    "name": "EightreeSteckdose",
+    "type": 3,
+    "vendor": "Eightree",
+    "aliases": [
+        "Eightree WLAN-Steckdose",
+        "Tuya WLAN-Steckdose (lokal)"
+    ],
+    "url": "",
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "ETS"
+}
