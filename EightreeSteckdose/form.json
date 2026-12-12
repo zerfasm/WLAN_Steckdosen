@@ -1,0 +1,80 @@
+{
+    "elements": [
+        { "type": "Label", "caption": "Eightree/Tuya WLAN-Steckdose – lokale Steuerung ohne Cloud (TCP-Port 6668)" },
+        { "type": "ValidationTextBox", "name": "Host", "caption": "IP-Adresse" },
+        { "type": "ValidationTextBox", "name": "DeviceID", "caption": "Device-ID" },
+        { "type": "PasswordTextBox", "name": "LocalKey", "caption": "Local Key (16 Zeichen)" },
+        {
+            "type": "Select", "name": "Version", "caption": "Protokollversion",
+            "options": [
+                { "caption": "Automatisch erkennen", "value": "auto" },
+                { "caption": "3.1", "value": "3.1" },
+                { "caption": "3.3", "value": "3.3" },
+                { "caption": "3.4", "value": "3.4" },
+                { "caption": "3.5", "value": "3.5" }
+            ]
+        },
+        { "type": "NumberSpinner", "name": "UpdateInterval", "caption": "Abfrageintervall", "suffix": "Sekunden", "minimum": 5 },
+        {
+            "type": "ExpansionPanel", "caption": "Zeitplan",
+            "items": [
+                { "type": "CheckBox", "name": "ScheduleEnabled", "caption": "Wochenplan anlegen (Variable \"Zeitplan aktiv\" schaltet ihn ein/aus)" },
+                { "type": "SelectTime", "name": "ScheduleOnTime", "caption": "Standard: Einschalten um" },
+                { "type": "SelectTime", "name": "ScheduleOffTime", "caption": "Standard: Ausschalten um" },
+                { "type": "Label", "caption": "Die Standardzeiten gelten nur beim ersten Anlegen. Danach den Wochenplan direkt in der Konsole/Visualisierung bearbeiten (z. B. eigene Zeiten für Werktage und Wochenende)." }
+            ]
+        },
+        {
+            "type": "ExpansionPanel", "caption": "Abwesenheit",
+            "items": [
+                { "type": "SelectVariable", "name": "PresenceVariable", "caption": "Anwesenheits-Variable (Boolean)" },
+                { "type": "CheckBox", "name": "PresenceInverted", "caption": "Variable ist TRUE bei Abwesenheit (z. B. Alarmanlage scharf)" },
+                { "type": "Label", "caption": "Was die Dose bei Abwesenheit tut, stellst du über die Variable \"Bei Abwesenheit\" ein (unverändert / ausschalten / einschalten). Während der Abwesenheit wird der Wochenplan dann ignoriert, bei Rückkehr gilt wieder der vorherige bzw. zuletzt geplante Zustand." }
+            ]
+        },
+        {
+            "type": "ExpansionPanel", "caption": "Strommessung (nur Modelle mit Energiemessung)",
+            "items": [
+                { "type": "CheckBox", "name": "EnergyEnabled", "caption": "Messwerte automatisch erkennen und als Variablen anlegen" },
+                { "type": "CheckBox", "name": "ArchiveLogging", "caption": "Messwerte im Archiv loggen (Verbrauch als Zähler)" },
+                { "type": "Label", "caption": "Standard-Datenpunkte für Tuya-Steckdosen. Nur ändern, wenn das Debug-Fenster andere Nummern zeigt." },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        { "type": "NumberSpinner", "name": "SwitchDP", "caption": "DP Schalter" },
+                        { "type": "NumberSpinner", "name": "PowerDP", "caption": "DP Leistung" },
+                        { "type": "NumberSpinner", "name": "PowerDivisor", "caption": "Teiler Leistung" }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        { "type": "NumberSpinner", "name": "CurrentDP", "caption": "DP Strom" },
+                        { "type": "NumberSpinner", "name": "CurrentDivisor", "caption": "Teiler Strom" },
+                        { "type": "NumberSpinner", "name": "VoltageDP", "caption": "DP Spannung" },
+                        { "type": "NumberSpinner", "name": "VoltageDivisor", "caption": "Teiler Spannung" }
+                    ]
+                }
+            ]
+        }
+    ],
+    "actions": [
+        { "type": "Button", "caption": "Verbindung testen", "onClick": "ETS_TestConnection($id);" },
+        {
+            "type": "RowLayout",
+            "items": [
+                { "type": "Button", "caption": "Einschalten", "onClick": "ETS_SetState($id, true);" },
+                { "type": "Button", "caption": "Ausschalten", "onClick": "ETS_SetState($id, false);" },
+                { "type": "Button", "caption": "Status abfragen", "onClick": "ETS_Update($id);" }
+            ]
+        },
+        { "type": "Button", "caption": "Wochenplan auf Standardzeiten zurücksetzen", "onClick": "ETS_ResetSchedule($id);", "confirm": "Der vorhandene Wochenplan wird überschrieben. Fortfahren?" }
+    ],
+    "status": [
+        { "code": 102, "icon": "active", "caption": "Verbunden" },
+        { "code": 104, "icon": "inactive", "caption": "Bitte IP, Device-ID und Local Key eintragen" },
+        { "code": 201, "icon": "error", "caption": "Konfiguration unvollständig (Local Key muss 16 Zeichen haben)" },
+        { "code": 202, "icon": "error", "caption": "Steckdose nicht erreichbar (IP prüfen, Gerät online?)" },
+        { "code": 203, "icon": "error", "caption": "Kommunikation fehlgeschlagen – Local Key oder Protokollversion falsch" }
+    ]
+}
