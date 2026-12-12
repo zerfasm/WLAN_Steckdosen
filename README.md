@@ -1,5 +1,7 @@
 # Eightree WLAN-Steckdosen für IP-Symcon (Tuya lokal)
 
+Autor: Zerfasm · Version 1.2
+
 Steuert Eightree-WLAN-Steckdosen **lokal im Heimnetz** (ohne Cloud beim Schalten) und bietet je Steckdose:
 
 - Suche im WLAN und Anlegen per Haken (Konfigurator)
@@ -7,6 +9,7 @@ Steuert Eightree-WLAN-Steckdosen **lokal im Heimnetz** (ohne Cloud beim Schalten
 - **Wochenplan je Steckdose** (Symcon-Wochenplan, in Konsole und Visualisierung bearbeitbar)
 - **Dämmerungsschaltung je Steckdose**: bei Sonnenuntergang ein, bei Sonnenaufgang (oder fester Uhrzeit) aus, mit Versatz in Minuten
 - **Abwesenheit**: Variable „Bei Abwesenheit“ (unverändert / ausschalten / einschalten)
+- **Schaltprotokoll** je Steckdose: wann ein/aus und wodurch (Wochenplan, Dämmerung, Abwesenheit, Visualisierung, App …)
 - **Strommessung** (nur Modelle mit Messung): Leistung (W), Strom (A), Spannung (V), Verbrauch (kWh), automatisch im Archiv geloggt
 
 Eightree-Dosen sind Tuya-Geräte (App „Smart Life“ bzw. „Tuya Smart“). In UniFi erscheinen sie als `lwip0 xx:xx`.
@@ -67,6 +70,7 @@ Die Suche lauscht auf die UDP-Broadcasts der Dosen (Ports 6666, 6667, 7000). Wen
 | Dämmerungsschaltung aktiv | schaltet die Sonnenuntergang/-aufgang-Automatik dieser Dose ein/aus |
 | Nächste Dämmerungsschaltung | zeigt den nächsten Schaltzeitpunkt |
 | Bei Abwesenheit | unverändert / ausschalten / einschalten |
+| Schaltprotokoll | Tabelle der letzten Schaltvorgänge mit Zeit, Aktion und Auslöser |
 | Leistung, Verbrauch, Strom, Spannung | nur bei Dosen mit Messung, werden automatisch angelegt und archiviert |
 
 **Abwesenheit:** In der Instanz unter „Abwesenheit“ eine vorhandene Boolean-Variable wählen (z. B. Anwesenheit oder „Alarmanlage scharf“ mit Haken „TRUE bei Abwesenheit“).
@@ -82,6 +86,8 @@ Bei Abwesenheit schaltet die Dose wie eingestellt und der Wochenplan wird ignori
 
 Wochenplan und Dämmerungsschaltung lassen sich je Dose einzeln oder gemeinsam nutzen. Sind beide aktiv, gilt jeweils der zuletzt fällige Schaltbefehl. Bei Abwesenheit (Modus aus/ein) werden beide ignoriert.
 
+**Schaltprotokoll:** Jeder Schaltvorgang wird mit Zeit und Auslöser festgehalten: Visualisierung, Wochenplan, Dämmerung, Abwesenheit/Rückkehr, „Ein für X Min.“, Skript/Konsole und auch **extern** (App oder Taste an der Dose, erkannt bei der nächsten Statusabfrage). Fehlgeschlagene Schaltversuche erscheinen rot, ignorierte Planbefehle während der Abwesenheit ebenfalls. Unter „Schaltprotokoll“ lassen sich die Anzahl der Einträge einstellen, das Protokoll löschen und optional alle Vorgänge zusätzlich in die Symcon-Meldungen schreiben. Der Status Ein/Aus wird außerdem im Archiv geloggt (Verlauf als Graph).
+
 **Verbrauch:** Wird aus der gemessenen Leistung aufsummiert (kWh) und im Archiv als Zähler geloggt, sodass Tages-/Monatswerte im Graphen erscheinen.
 
 ## 5. Befehle für Skripte
@@ -92,6 +98,7 @@ ETS_SetState($id, false);      // aus
 ETS_Toggle($id);
 ETS_SwitchOnFor($id, 30);      // 30 Minuten ein, dann aus
 ETS_Update($id);               // Status sofort abfragen
+ETS_ClearLog($id);             // Schaltprotokoll löschen
 ```
 
 ## 6. Fehlersuche
@@ -99,3 +106,19 @@ ETS_Update($id);               // Status sofort abfragen
 - Instanzstatus „Local Key oder Protokollversion falsch“: Key neu laden (siehe oben) – meist wurde die Dose neu angelernt.
 - „nicht erreichbar“: IP prüfen; die Dose erlaubt oft nur wenige gleichzeitige lokale Verbindungen.
 - Debug-Fenster der Instanz zeigt alle Datenpunkte (DPs). Abweichende DP-Nummern für die Messung lassen sich unter „Strommessung“ einstellen.
+
+## Änderungsprotokoll
+
+**1.2** (12.12.2026)
+- Schaltprotokoll je Steckdose (Zeit, Aktion, Auslöser, Fehler), optional in den Symcon-Meldungen
+- Ein/Aus-Status wird im Archiv geloggt
+- Autor: Zerfasm
+
+**1.1** (12.12.2026)
+- Dämmerungsschaltung: bei Sonnenuntergang ein, bei Sonnenaufgang oder fester Uhrzeit aus, jeweils mit Versatz
+- Anzeige der nächsten Dämmerungsschaltung
+
+**1.0** (11.12.2026)
+- Konfigurator: Suche im WLAN, Auswahl per Haken, Local Keys aus der Tuya-Cloud
+- Lokale Steuerung (Tuya-Protokoll 3.1/3.3/3.4/3.5), Wochenplan je Dose
+- Abwesenheitsverhalten je Dose, Strommessung mit Archiv-Logging

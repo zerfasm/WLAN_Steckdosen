@@ -46,6 +46,10 @@ class EightreeSteckdose extends IPSModule
         $this->RegisterPropertyFloat('Latitude', 0.0);
         $this->RegisterPropertyFloat('Longitude', 0.0);
 
+        // Schaltprotokoll
+        $this->RegisterPropertyInteger('LogEntries', 30);
+        $this->RegisterPropertyBoolean('LogToMessages', false);
+
         // Abwesenheit
         $this->RegisterPropertyInteger('PresenceVariable', 0);
         $this->RegisterPropertyBoolean('PresenceInverted', false);
@@ -53,6 +57,8 @@ class EightreeSteckdose extends IPSModule
         $this->RegisterAttributeString('DetectedVersion', '');
         $this->RegisterAttributeBoolean('IsAbsent', false);
         $this->RegisterAttributeInteger('AstroNextAction', -1);
+        $this->RegisterAttributeBoolean('StateKnown', false);
+        $this->RegisterAttributeString('Log', '[]');
         $this->RegisterAttributeInteger('StateBeforeAbsence', -1);
         $this->RegisterAttributeInteger('RegisteredPresenceVariable', 0);
         $this->RegisterAttributeBoolean('HasEnergy', false);
@@ -83,6 +89,11 @@ class EightreeSteckdose extends IPSModule
         $this->RegisterVariableBoolean('ASTRO_ACTIVE', 'Dämmerungsschaltung aktiv', '~Switch', 5);
         $this->EnableAction('ASTRO_ACTIVE');
         $this->RegisterVariableString('ASTRO_NEXT', 'Nächste Dämmerungsschaltung', '', 6);
+        $this->RegisterVariableString('LOG', 'Schaltprotokoll', '~HTMLBox', 20);
+        $this->RenderLog();
+        if ($this->ReadPropertyBoolean('ArchiveLogging')) {
+            $this->EnableArchiveLogging();
+        }
         $this->ScheduleAstroTimer();
 
         $deviceId = trim($this->ReadPropertyString('DeviceID'));
@@ -111,7 +122,7 @@ class EightreeSteckdose extends IPSModule
     {
         switch ($Ident) {
             case 'STATE':
-                $this->SetState((bool) $Value);
+                $this->DoSwitch((bool) $Value, 'Visualisierung');
                 break;
             case 'SCHEDULE_ACTIVE':
                 $this->SetScheduleActive((bool) $Value);
@@ -123,7 +134,7 @@ class EightreeSteckdose extends IPSModule
                     // sofort den aktuell passenden Zustand herstellen (nachts an, tagsüber aus)
                     $current = $this->AstroCurrentState();
                     if ($current !== null) {
-                        $this->ScheduleSwitch($current);
+                        $this->PlannedSwitch($current, 'Dämmerung (aktiviert)');
                     }
                 }
                 break;
@@ -145,16 +156,23 @@ class EightreeSteckdose extends IPSModule
     /** Schaltet die Steckdose ein (true) oder aus (false). */
     public function SetState(bool $State): bool
     {
+        return $this->DoSwitch($State, 'Skript/Konsole');
+    }
+
+    private function DoSwitch(bool $State, string $Source): bool
+    {
         $dp = (string) $this->ReadPropertyInteger('SwitchDP');
         $result = $this->Communicate(function (TuyaLocalDevice $dev) use ($dp, $State) {
             return $dev->setDps([$dp => $State]);
         });
         if ($result === null) {
+            $this->AddLog($State, $Source, false);
             return false;
         }
         if (!$State) {
             $this->SetTimerInterval('AutoOff', 0);
         }
+        $this->AddLog($State, $Source, true);
         $this->SetValue('STATE', array_key_exists($dp, $result) ? (bool) $result[$dp] : $State);
         if (count($result) > 1) {
             $this->ProcessDps($result);
@@ -168,13 +186,19 @@ class EightreeSteckdose extends IPSModule
      */
     public function ScheduleSwitch(bool $State): bool
     {
+        return $this->PlannedSwitch($State, 'Wochenplan');
+    }
+
+    private function PlannedSwitch(bool $State, string $Source): bool
+    {
         if ($this->ReadAttributeBoolean('IsAbsent') && $this->GetValue('ABSENCE_MODE') !== 0) {
-            $this->SendDebug('Zeitplan', 'Abwesend - Schaltbefehl des Wochenplans ignoriert', 0);
+            $this->SendDebug('Zeitplan', 'Abwesend - Schaltbefehl ignoriert (' . $Source . ')', 0);
+            $this->AddLogText(($State ? 'Ein' : 'Aus') . ' ignoriert', $Source . ' (abwesend)');
             // Nach Rückkehr soll der zuletzt geplante Zustand gelten
             $this->WriteAttributeInteger('StateBeforeAbsence', $State ? 1 : 0);
             return false;
         }
-        return $this->SetState($State);
+        return $this->DoSwitch($State, $Source);
     }
 
     /** Wird vom Timer der Dämmerungsschaltung aufgerufen. */
@@ -183,7 +207,7 @@ class EightreeSteckdose extends IPSModule
         $action = $this->ReadAttributeInteger('AstroNextAction');
         if ($this->GetValue('ASTRO_ACTIVE') && $action >= 0) {
             $this->SendDebug('Dämmerung', $action === 1 ? 'Einschalten' : 'Ausschalten', 0);
-            $this->ScheduleSwitch($action === 1);
+            $this->PlannedSwitch($action === 1, 'Dämmerung');
         }
         $this->ScheduleAstroTimer();
     }
@@ -212,13 +236,13 @@ class EightreeSteckdose extends IPSModule
 
     public function Toggle(): bool
     {
-        return $this->SetState(!$this->GetValue('STATE'));
+        return $this->DoSwitch(!$this->GetValue('STATE'), 'Umschalten');
     }
 
     /** Schaltet für die angegebene Anzahl Minuten ein, danach automatisch aus. */
     public function SwitchOnFor(int $Minutes): bool
     {
-        if (!$this->SetState(true)) {
+        if (!$this->DoSwitch(true, sprintf('Ein für %d Min.', $Minutes))) {
             return false;
         }
         $this->SetTimerInterval('AutoOff', max(1, $Minutes) * 60 * 1000);
@@ -228,7 +252,7 @@ class EightreeSteckdose extends IPSModule
     public function AutoOff()
     {
         $this->SetTimerInterval('AutoOff', 0);
-        $this->SetState(false);
+        $this->DoSwitch(false, 'Ablauf Ein-Zeit');
     }
 
     /** Liest den aktuellen Zustand (und ggf. Messwerte) vom Gerät. */
@@ -341,7 +365,12 @@ class EightreeSteckdose extends IPSModule
         $this->SendDebug('Datenpunkte', json_encode($dps), 0);
         $switchDP = (string) $this->ReadPropertyInteger('SwitchDP');
         if (array_key_exists($switchDP, $dps)) {
-            $this->SetValue('STATE', (bool) $dps[$switchDP]);
+            $new = (bool) $dps[$switchDP];
+            if ($this->ReadAttributeBoolean('StateKnown') && $new !== $this->GetValue('STATE')) {
+                $this->AddLog($new, 'extern (App/Taste an der Dose)', true);
+            }
+            $this->WriteAttributeBoolean('StateKnown', true);
+            $this->SetValue('STATE', $new);
         }
 
         if (!$this->ReadPropertyBoolean('EnergyEnabled')) {
@@ -402,7 +431,7 @@ class EightreeSteckdose extends IPSModule
         $archiveID = $archives[0];
         $changed = false;
         // Ident => Aggregation (0 = Standard, 1 = Zähler)
-        foreach (['POWER' => 0, 'ENERGY' => 1, 'CURRENT' => 0, 'VOLTAGE' => 0] as $ident => $aggregation) {
+        foreach (['STATE' => 0, 'POWER' => 0, 'ENERGY' => 1, 'CURRENT' => 0, 'VOLTAGE' => 0] as $ident => $aggregation) {
             $vid = @$this->GetIDForIdent($ident);
             if (!$vid) {
                 continue;
@@ -416,6 +445,59 @@ class EightreeSteckdose extends IPSModule
         if ($changed) {
             IPS_ApplyChanges($archiveID);
         }
+    }
+
+    // ----------------------------------------------------------------------
+    // Schaltprotokoll
+    // ----------------------------------------------------------------------
+
+    /** Löscht das Schaltprotokoll dieser Dose. */
+    public function ClearLog()
+    {
+        $this->WriteAttributeString('Log', '[]');
+        $this->RenderLog();
+    }
+
+    private function AddLog(bool $State, string $Source, bool $Success): void
+    {
+        $this->AddLogText(($State ? 'Ein' : 'Aus') . ($Success ? '' : ' – FEHLER (nicht erreichbar)'), $Source);
+    }
+
+    private function AddLogText(string $Action, string $Source): void
+    {
+        $log = json_decode($this->ReadAttributeString('Log'), true) ?: [];
+        array_unshift($log, ['t' => time(), 'a' => $Action, 's' => $Source]);
+        $log = array_slice($log, 0, max(1, $this->ReadPropertyInteger('LogEntries')));
+        $this->WriteAttributeString('Log', json_encode($log));
+        $this->RenderLog();
+        if ($this->ReadPropertyBoolean('LogToMessages')) {
+            $this->LogMessage(sprintf('%s: %s (%s)', IPS_GetName($this->InstanceID), $Action, $Source), KL_NOTIFY);
+        }
+    }
+
+    private function RenderLog(): void
+    {
+        if (!@$this->GetIDForIdent('LOG')) {
+            return;
+        }
+        $log = json_decode($this->ReadAttributeString('Log'), true) ?: [];
+        if (count($log) === 0) {
+            $this->SetValue('LOG', '<i>Noch keine Schaltvorgänge.</i>');
+            return;
+        }
+        $html = '<table style="width:100%;border-collapse:collapse;font-size:90%">'
+            . '<tr><th style="text-align:left">Zeit</th><th style="text-align:left">Aktion</th><th style="text-align:left">Auslöser</th></tr>';
+        foreach ($log as $e) {
+            $color = strpos($e['a'], 'FEHLER') !== false ? '#e74c3c' : (strpos($e['a'], 'Ein') === 0 ? '#2ecc40' : 'inherit');
+            $html .= sprintf(
+                '<tr><td>%s</td><td style="color:%s">%s</td><td>%s</td></tr>',
+                date('d.m.Y H:i:s', $e['t']),
+                $color,
+                htmlspecialchars($e['a']),
+                htmlspecialchars($e['s'])
+            );
+        }
+        $this->SetValue('LOG', $html . '</table>');
     }
 
     // ----------------------------------------------------------------------
@@ -568,7 +650,7 @@ class EightreeSteckdose extends IPSModule
             $this->SendDebug('Abwesenheit', 'Wieder anwesend', 0);
             $before = $this->ReadAttributeInteger('StateBeforeAbsence');
             if ($this->GetValue('ABSENCE_MODE') !== 0 && $before >= 0) {
-                $this->SetState($before === 1);
+                $this->DoSwitch($before === 1, 'Rückkehr');
             }
             $this->WriteAttributeInteger('StateBeforeAbsence', -1);
         }
@@ -578,10 +660,10 @@ class EightreeSteckdose extends IPSModule
     {
         switch ($this->GetValue('ABSENCE_MODE')) {
             case 1:
-                $this->SetState(false);
+                $this->DoSwitch(false, 'Abwesenheit');
                 break;
             case 2:
-                $this->SetState(true);
+                $this->DoSwitch(true, 'Abwesenheit');
                 break;
         }
     }

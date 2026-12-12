@@ -50,6 +50,15 @@
             ]
         },
         {
+            "type": "ExpansionPanel", "caption": "Schaltprotokoll",
+            "items": [
+                { "type": "Label", "caption": "Die Variable \"Schaltprotokoll\" zeigt, wann die Dose ein-/ausgeschaltet wurde und wodurch (Wochenplan, Dämmerung, Abwesenheit, Visualisierung, App …)." },
+                { "type": "NumberSpinner", "name": "LogEntries", "caption": "Anzahl Einträge", "minimum": 5, "maximum": 200 },
+                { "type": "CheckBox", "name": "LogToMessages", "caption": "Schaltvorgänge zusätzlich in die Symcon-Meldungen schreiben" },
+                { "type": "Button", "caption": "Protokoll löschen", "onClick": "ETS_ClearLog($id);", "confirm": "Protokoll wirklich löschen?" }
+            ]
+        },
+        {
             "type": "ExpansionPanel", "caption": "Abwesenheit",
             "items": [
                 { "type": "SelectVariable", "name": "PresenceVariable", "caption": "Anwesenheits-Variable (Boolean)" },
