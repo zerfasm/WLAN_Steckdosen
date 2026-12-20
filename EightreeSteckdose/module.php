@@ -63,6 +63,8 @@ class EightreeSteckdose extends IPSModule
         $this->RegisterAttributeInteger('RegisteredPresenceVariable', 0);
         $this->RegisterAttributeBoolean('HasEnergy', false);
         $this->RegisterAttributeFloat('LastPowerTime', 0.0);
+        $this->RegisterAttributeInteger('OnSince', 0);
+        $this->RegisterAttributeFloat('OnEnergy', -1.0);
 
         $this->RegisterVariableBoolean('STATE', 'Status', '~Switch', 1);
         $this->EnableAction('STATE');
@@ -172,11 +174,11 @@ class EightreeSteckdose extends IPSModule
         if (!$State) {
             $this->SetTimerInterval('AutoOff', 0);
         }
-        $this->AddLog($State, $Source, true);
         $this->SetValue('STATE', array_key_exists($dp, $result) ? (bool) $result[$dp] : $State);
         if (count($result) > 1) {
             $this->ProcessDps($result);
         }
+        $this->AddLog($State, $Source, true);
         return true;
     }
 
@@ -460,19 +462,80 @@ class EightreeSteckdose extends IPSModule
 
     private function AddLog(bool $State, string $Source, bool $Success): void
     {
-        $this->AddLogText(($State ? 'Ein' : 'Aus') . ($Success ? '' : ' – FEHLER (nicht erreichbar)'), $Source);
+        $extra = [];
+        if ($Success) {
+            $energyNow = $this->CurrentEnergy();
+            if ($State) {
+                // Beginn der Einschaltphase merken (erneutes "Ein" bei bereits eingeschalteter Dose zählt weiter)
+                if ($this->ReadAttributeInteger('OnSince') === 0) {
+                    $this->WriteAttributeInteger('OnSince', time());
+                    $this->WriteAttributeFloat('OnEnergy', $energyNow ?? -1.0);
+                }
+            } else {
+                $since = $this->ReadAttributeInteger('OnSince');
+                if ($since > 0) {
+                    $extra['d'] = max(0, time() - $since);
+                    $startEnergy = $this->ReadAttributeFloat('OnEnergy');
+                    if ($energyNow !== null && $startEnergy >= 0 && $energyNow >= $startEnergy) {
+                        $extra['e'] = round($energyNow - $startEnergy, 6);
+                    }
+                }
+                $this->WriteAttributeInteger('OnSince', 0);
+                $this->WriteAttributeFloat('OnEnergy', -1.0);
+            }
+        }
+        $this->AddLogText(($State ? 'Ein' : 'Aus') . ($Success ? '' : ' – FEHLER (nicht erreichbar)'), $Source, $extra);
     }
 
-    private function AddLogText(string $Action, string $Source): void
+    /** Aktueller Zählerstand (kWh) oder null, wenn die Dose keine Strommessung hat. */
+    private function CurrentEnergy(): ?float
+    {
+        if (!$this->ReadAttributeBoolean('HasEnergy') || !$this->ReadPropertyBoolean('EnergyEnabled') || !@$this->GetIDForIdent('ENERGY')) {
+            return null;
+        }
+        return (float) $this->GetValue('ENERGY');
+    }
+
+    private function AddLogText(string $Action, string $Source, array $Extra = []): void
     {
         $log = json_decode($this->ReadAttributeString('Log'), true) ?: [];
-        array_unshift($log, ['t' => time(), 'a' => $Action, 's' => $Source]);
+        array_unshift($log, array_merge(['t' => time(), 'a' => $Action, 's' => $Source], $Extra));
         $log = array_slice($log, 0, max(1, $this->ReadPropertyInteger('LogEntries')));
         $this->WriteAttributeString('Log', json_encode($log));
         $this->RenderLog();
         if ($this->ReadPropertyBoolean('LogToMessages')) {
-            $this->LogMessage(sprintf('%s: %s (%s)', IPS_GetName($this->InstanceID), $Action, $Source), KL_NOTIFY);
+            $info = '';
+            if (isset($Extra['d'])) {
+                $info .= ', Einschaltdauer ' . self::FormatDuration((int) $Extra['d']);
+            }
+            if (isset($Extra['e'])) {
+                $info .= ', Verbrauch ' . self::FormatEnergy((float) $Extra['e']);
+            }
+            $this->LogMessage(sprintf('%s: %s (%s%s)', IPS_GetName($this->InstanceID), $Action, $Source, $info), KL_NOTIFY);
         }
+    }
+
+    private static function FormatDuration(int $Seconds): string
+    {
+        $d = intdiv($Seconds, 86400);
+        $h = intdiv($Seconds % 86400, 3600);
+        $m = intdiv($Seconds % 3600, 60);
+        $s = $Seconds % 60;
+        if ($d > 0) {
+            return sprintf('%d T %d Std. %d Min.', $d, $h, $m);
+        }
+        if ($h > 0) {
+            return sprintf('%d Std. %d Min.', $h, $m);
+        }
+        if ($m > 0) {
+            return sprintf('%d Min. %d s', $m, $s);
+        }
+        return sprintf('%d s', $s);
+    }
+
+    private static function FormatEnergy(float $Kwh): string
+    {
+        return number_format($Kwh, 3, ',', '.') . ' kWh';
     }
 
     private function RenderLog(): void
@@ -485,15 +548,25 @@ class EightreeSteckdose extends IPSModule
             $this->SetValue('LOG', '<i>Noch keine Schaltvorgänge.</i>');
             return;
         }
+        // Spalte Verbrauch nur bei Dosen mit Strommessung
+        $withEnergy = $this->CurrentEnergy() !== null;
         $html = '<table style="width:100%;border-collapse:collapse;font-size:90%">'
-            . '<tr><th style="text-align:left">Zeit</th><th style="text-align:left">Aktion</th><th style="text-align:left">Auslöser</th></tr>';
+            . '<tr><th style="text-align:left">Zeit</th><th style="text-align:left">Aktion</th>'
+            . '<th style="text-align:right">Einschaltdauer</th>'
+            . ($withEnergy ? '<th style="text-align:right">Verbrauch</th>' : '')
+            . '<th style="text-align:left;padding-left:1em">Auslöser</th></tr>';
         foreach ($log as $e) {
             $color = strpos($e['a'], 'FEHLER') !== false ? '#e74c3c' : (strpos($e['a'], 'Ein') === 0 ? '#2ecc40' : 'inherit');
+            $isOff = strpos($e['a'], 'Aus') === 0 && strpos($e['a'], 'FEHLER') === false && strpos($e['a'], 'ignoriert') === false;
+            $duration = isset($e['d']) ? self::FormatDuration((int) $e['d']) : ($isOff ? '–' : '');
+            $energy = isset($e['e']) ? self::FormatEnergy((float) $e['e']) : ($isOff ? '–' : '');
             $html .= sprintf(
-                '<tr><td>%s</td><td style="color:%s">%s</td><td>%s</td></tr>',
+                '<tr><td>%s</td><td style="color:%s">%s</td><td style="text-align:right">%s</td>%s<td style="padding-left:1em">%s</td></tr>',
                 date('d.m.Y H:i:s', $e['t']),
                 $color,
                 htmlspecialchars($e['a']),
+                $duration,
+                $withEnergy ? '<td style="text-align:right">' . $energy . '</td>' : '',
                 htmlspecialchars($e['s'])
             );
         }

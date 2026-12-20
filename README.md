@@ -1,6 +1,6 @@
 # Eightree WLAN-Steckdosen für IP-Symcon (Tuya lokal)
 
-Autor: Zerfasm · Version 1.2
+Autor: Zerfasm · Version 1.3
 
 Steuert Eightree-WLAN-Steckdosen **lokal im Heimnetz** (ohne Cloud beim Schalten) und bietet je Steckdose:
 
@@ -9,7 +9,7 @@ Steuert Eightree-WLAN-Steckdosen **lokal im Heimnetz** (ohne Cloud beim Schalten
 - **Wochenplan je Steckdose** (Symcon-Wochenplan, in Konsole und Visualisierung bearbeitbar)
 - **Dämmerungsschaltung je Steckdose**: bei Sonnenuntergang ein, bei Sonnenaufgang (oder fester Uhrzeit) aus, mit Versatz in Minuten
 - **Abwesenheit**: Variable „Bei Abwesenheit“ (unverändert / ausschalten / einschalten)
-- **Schaltprotokoll** je Steckdose: wann ein/aus und wodurch (Wochenplan, Dämmerung, Abwesenheit, Visualisierung, App …)
+- **Schaltprotokoll** je Steckdose: wann ein/aus und wodurch (Wochenplan, Dämmerung, Abwesenheit, Visualisierung, App …), beim Ausschalten mit Einschaltdauer und Verbrauch
 - **Strommessung** (nur Modelle mit Messung): Leistung (W), Strom (A), Spannung (V), Verbrauch (kWh), automatisch im Archiv geloggt
 
 Eightree-Dosen sind Tuya-Geräte (App „Smart Life“ bzw. „Tuya Smart“). In UniFi erscheinen sie als `lwip0 xx:xx`.
@@ -70,7 +70,7 @@ Die Suche lauscht auf die UDP-Broadcasts der Dosen (Ports 6666, 6667, 7000). Wen
 | Dämmerungsschaltung aktiv | schaltet die Sonnenuntergang/-aufgang-Automatik dieser Dose ein/aus |
 | Nächste Dämmerungsschaltung | zeigt den nächsten Schaltzeitpunkt |
 | Bei Abwesenheit | unverändert / ausschalten / einschalten |
-| Schaltprotokoll | Tabelle der letzten Schaltvorgänge mit Zeit, Aktion und Auslöser |
+| Schaltprotokoll | Tabelle der letzten Schaltvorgänge mit Zeit, Aktion, Einschaltdauer, Verbrauch (nur mit Strommessung) und Auslöser |
 | Leistung, Verbrauch, Strom, Spannung | nur bei Dosen mit Messung, werden automatisch angelegt und archiviert |
 
 **Abwesenheit:** In der Instanz unter „Abwesenheit“ eine vorhandene Boolean-Variable wählen (z. B. Anwesenheit oder „Alarmanlage scharf“ mit Haken „TRUE bei Abwesenheit“).
@@ -87,6 +87,8 @@ Bei Abwesenheit schaltet die Dose wie eingestellt und der Wochenplan wird ignori
 Wochenplan und Dämmerungsschaltung lassen sich je Dose einzeln oder gemeinsam nutzen. Sind beide aktiv, gilt jeweils der zuletzt fällige Schaltbefehl. Bei Abwesenheit (Modus aus/ein) werden beide ignoriert.
 
 **Schaltprotokoll:** Jeder Schaltvorgang wird mit Zeit und Auslöser festgehalten: Visualisierung, Wochenplan, Dämmerung, Abwesenheit/Rückkehr, „Ein für X Min.“, Skript/Konsole und auch **extern** (App oder Taste an der Dose, erkannt bei der nächsten Statusabfrage). Fehlgeschlagene Schaltversuche erscheinen rot, ignorierte Planbefehle während der Abwesenheit ebenfalls. Unter „Schaltprotokoll“ lassen sich die Anzahl der Einträge einstellen, das Protokoll löschen und optional alle Vorgänge zusätzlich in die Symcon-Meldungen schreiben. Der Status Ein/Aus wird außerdem im Archiv geloggt (Verlauf als Graph).
+
+Bei jedem **Ausschalten** stehen in eigenen Spalten die **Einschaltdauer** (seit dem letzten Einschalten) und – nur bei Dosen mit Strommessung – der **Verbrauch in kWh** in dieser Zeit. Die Spalte „Verbrauch“ erscheint nur bei Dosen mit Messung. Ein „–“ bedeutet, dass der Einschaltzeitpunkt nicht bekannt ist (z. B. war die Dose schon an, als das Modul eingerichtet oder auf 1.3 aktualisiert wurde). Der Verbrauch wird aus den Messwerten der Statusabfragen berechnet und ist daher so genau wie das Abfrageintervall.
 
 **Verbrauch:** Wird aus der gemessenen Leistung aufsummiert (kWh) und im Archiv als Zähler geloggt, sodass Tages-/Monatswerte im Graphen erscheinen.
 
@@ -108,6 +110,10 @@ ETS_ClearLog($id);             // Schaltprotokoll löschen
 - Debug-Fenster der Instanz zeigt alle Datenpunkte (DPs). Abweichende DP-Nummern für die Messung lassen sich unter „Strommessung“ einstellen.
 
 ## Änderungsprotokoll
+
+**1.3** (20.12.2026)
+- Schaltprotokoll: beim Ausschalten Einschaltdauer und Verbrauch (kWh) in der Zeit, jeweils eigene Spalte; Verbrauch nur bei Dosen mit Strommessung
+- Einschaltdauer und Verbrauch auch in den Symcon-Meldungen (falls aktiviert)
 
 **1.2** (12.12.2026)
 - Schaltprotokoll je Steckdose (Zeit, Aktion, Auslöser, Fehler), optional in den Symcon-Meldungen
