@@ -47,6 +47,7 @@ if (!class_exists('TuyaLocalDevice')) {
         private $device22 = false;
         private $logger;
         private $port = 6668;
+        private $keyProven = false;
 
         public function __construct(string $devId, string $localKey, string $host, string $version = '3.3', float $timeout = 3.0, ?callable $logger = null, int $port = 6668)
         {
@@ -91,6 +92,17 @@ if (!class_exists('TuyaLocalDevice')) {
             } finally {
                 $this->close();
             }
+        }
+
+        /**
+         * Fragt den Status ab und liefert nur true, wenn die Antwort nachweislich mit dem Local Key
+         * erzeugt wurde. Unverschlüsselte Antworten (z. B. Protokoll 3.1) gelten nicht als Nachweis.
+         */
+        public function verifyKey(): bool
+        {
+            $this->keyProven = false;
+            $this->getStatus();
+            return $this->keyProven;
         }
 
         /** Setzt Datenpunkte, z. B. ['1' => true]. Gibt die vom Gerät gemeldeten dps zurück (ggf. leer). */
@@ -189,6 +201,7 @@ if (!class_exists('TuyaLocalDevice')) {
                 throw new TuyaLocalException('Sitzungsschlüssel konnte nicht berechnet werden.', TuyaLocalException::PROTOCOL);
             }
             $this->key = $session;
+            $this->keyProven = true; // HMAC der Gegenstelle wurde oben geprüft
         }
 
         // ------------------------------------------------------------------
@@ -462,10 +475,14 @@ if (!class_exists('TuyaLocalDevice')) {
             if ($payload === '') {
                 return null;
             }
+            $decrypted = isset($dec);
             if (stripos($payload, 'data unvalid') !== false) {
                 return 'DATA_UNVALID';
             }
             $json = json_decode($payload, true);
+            if ($decrypted && is_array($json)) {
+                $this->keyProven = true;
+            }
             return is_array($json) ? $json : null;
         }
 

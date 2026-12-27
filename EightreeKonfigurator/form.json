@@ -20,16 +20,24 @@
                     ]
                 },
                 { "type": "ValidationTextBox", "name": "CloudAccessID", "caption": "Access ID / Client ID" },
-                { "type": "PasswordTextBox", "name": "CloudAccessSecret", "caption": "Access Secret / Client Secret" },
-                { "type": "Button", "caption": "Local Keys aus Tuya-Cloud laden", "onClick": "ETC_LoadCloud($id, $CloudRegion, $CloudAccessID, $CloudAccessSecret);" }
+                { "type": "Label", "caption": "Nach Änderungen zuerst übernehmen. Das Access Secret wird weiter unten bei \"Local Keys aus der Tuya-Cloud laden\" eingegeben und nicht gespeichert." }
             ]
         }
     ],
     "actions": [
+        {
+            "type": "ExpansionPanel", "caption": "Local Keys aus der Tuya-Cloud laden",
+            "items": [
+                { "type": "Label", "caption": "Das Access Secret wird nur für diesen einen Abruf verwendet und nicht gespeichert." },
+                { "type": "PasswordTextBox", "name": "CloudSecretInput", "caption": "Access Secret / Client Secret" },
+                { "type": "Button", "caption": "Local Keys aus Tuya-Cloud laden", "onClick": "ETC_LoadCloud($id, IPS_GetProperty($id, 'CloudRegion'), IPS_GetProperty($id, 'CloudAccessID'), $CloudSecretInput);" },
+                { "type": "Button", "caption": "Cloud-Daten löschen", "onClick": "ETC_ClearCloudData($id);", "confirm": "Geladene Namen und Local Keys aus dem Konfigurator löschen? Angelegte Steckdosen behalten ihren Key." }
+            ]
+        },
         { "type": "Button", "caption": "Netzwerk nach Steckdosen durchsuchen", "onClick": "ETC_Scan($id);" },
         { "type": "ProgressBar", "name": "ScanProgress", "caption": "Suche läuft …", "indeterminate": true, "visible": false },
         {
-            "type": "List", "name": "Devices", "caption": "Gefundene Steckdosen – gewünschte anhaken, Name/Local Key bei Bedarf direkt in der Liste eintragen",
+            "type": "List", "name": "Devices", "caption": "Gefundene Steckdosen – gewünschte anhaken, Name/neuen Local Key bei Bedarf direkt in der Liste eintragen (leer = gespeicherter Key bleibt)",
             "rowCount": 12, "add": false, "delete": false,
             "columns": [
                 { "caption": "Anlegen", "name": "selected", "width": "80px", "add": false, "edit": { "type": "CheckBox" } },
@@ -37,9 +45,10 @@
                 { "caption": "IP-Adresse", "name": "ip", "width": "130px", "add": "", "edit": { "type": "ValidationTextBox" } },
                 { "caption": "Device-ID", "name": "deviceId", "width": "200px", "add": "" },
                 { "caption": "Version", "name": "version", "width": "70px", "add": "" },
-                { "caption": "Local Key", "name": "localKey", "width": "170px", "add": "", "edit": { "type": "ValidationTextBox" } },
+                { "caption": "Local Key", "name": "keyStatus", "width": "150px", "add": "" },
+                { "caption": "Neuer Local Key", "name": "newKey", "width": "150px", "add": "", "edit": { "type": "PasswordTextBox" } },
                 { "caption": "Produkt", "name": "product", "width": "auto", "add": "" },
-                { "caption": "Status", "name": "status", "width": "170px", "add": "" }
+                { "caption": "Status", "name": "status", "width": "270px", "add": "" }
             ],
             "values": []
         },

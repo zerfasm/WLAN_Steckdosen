@@ -1,6 +1,6 @@
 # Eightree WLAN-Steckdosen für IP-Symcon (Tuya lokal)
 
-Autor: Zerfasm · Version 1.3
+Autor: Zerfasm · Version 1.4
 
 Steuert Eightree-WLAN-Steckdosen **lokal im Heimnetz** (ohne Cloud beim Schalten) und bietet je Steckdose:
 
@@ -19,7 +19,7 @@ Unterstützt werden die Tuya-Protokolle 3.1, 3.3, 3.4 und 3.5 (Erkennung automat
 
 ## 1. Installation
 
-1. ZIP entpacken. Den Ordner `SymconEightree` in das Modul-Verzeichnis von IP-Symcon kopieren:
+1. Im Modul-Verzeichnis von IP-Symcon einen Ordner `WLAN_Steckdosen` anlegen und den Inhalt der ZIP-Datei hinein entpacken (`library.json` liegt direkt in diesem Ordner). Bei einem Update den Inhalt des vorhandenen Modulordners ersetzen, keinen zweiten Ordner anlegen:
    - Windows: `C:\ProgramData\Symcon\modules\`
    - Linux / SymBox / Raspberry Pi: `/var/lib/symcon/modules/`
    - Docker: in das gemappte Verzeichnis `.../symcon/modules/`
@@ -42,12 +42,15 @@ Am bequemsten lädt der Konfigurator die Keys selbst – dafür brauchst du eine
    In der Smart-Life-App (bzw. Eightree-/Tuya-App): *Ich → Scan-Symbol oben rechts* → QR-Code scannen → bestätigen.
    Danach stehen deine Steckdosen im Tuya-Projekt.
 5. Im Projekt unter *Overview* stehen **Access ID/Client ID** und **Access Secret/Client Secret**.
-6. Im Konfigurator unter „Tuya-Cloud-Zugang“: Rechenzentrum „Mitteleuropa“, ID und Secret eintragen → **Local Keys aus Tuya-Cloud laden**.
+6. Im Konfigurator unter „Tuya-Cloud-Zugang“: Rechenzentrum „Mitteleuropa“ und Access ID eintragen und **übernehmen**. Danach unter „Local Keys aus der Tuya-Cloud laden“ das Access Secret eingeben → **Local Keys aus Tuya-Cloud laden**.
+   Das Secret wird nur für diesen Abruf verwendet und nicht gespeichert.
 
 Hinweise:
 - Der „IoT Core“-Testzeitraum läuft nach einigen Monaten ab und muss dann kostenlos verlängert werden. Für den laufenden Betrieb ist das egal – die Cloud wird nur zum Abrufen der Keys gebraucht.
 - **Wenn du eine Steckdose neu in der App anlernst, ändert sich ihr Local Key.** Dann Keys erneut laden und „Angehakte Steckdosen anlegen“ drücken (aktualisiert die bestehende Instanz).
-- Ohne Cloud-Zugang kannst du die Keys auch manuell (z. B. mit dem Python-Tool `tinytuya wizard`) ermitteln und direkt in die Liste eintragen.
+- Ohne Cloud-Zugang kannst du die Keys auch manuell (z. B. mit dem Python-Tool `tinytuya wizard`) ermitteln und in der Liste in die Spalte „Neuer Local Key“ eintragen.
+- Die Liste zeigt nur „vorhanden“ mit den letzten 3 Zeichen oder „fehlt“. Bleibt „Neuer Local Key“ leer, behält die Steckdose ihren gespeicherten Key.
+- Sobald eine Steckdose angelegt ist, wird ihr Key aus den Cloud-Daten des Konfigurators entfernt. **Cloud-Daten löschen** entfernt auch alle übrigen geladenen Namen und Keys. Angelegte Steckdosen sind davon nicht betroffen.
 
 ## 3. Steckdosen suchen und anlegen
 
@@ -58,7 +61,8 @@ Hinweise:
 Die Suche lauscht auf die UDP-Broadcasts der Dosen (Ports 6666, 6667, 7000). Wenn nichts gefunden wird:
 - IP-Symcon muss im **selben Netz/VLAN** wie die Steckdosen sein.
 - UniFi-WLAN-Einstellungen prüfen: **Client Device Isolation** aus, **Multicast and Broadcast Control/Filtering** aus (oder IP-Symcon als Ausnahme).
-- Tipp: In UniFi für jede Steckdose eine **feste IP (Fixed IP)** vergeben. Ein erneuter Scan trägt geänderte IPs aber auch automatisch nach.
+- Tipp: In UniFi für jede Steckdose eine **feste IP (Fixed IP)** vergeben. Ein erneuter Scan trägt geänderte IPs aber auch automatisch nach, sofern die Steckdose dort die Prüfung mit ihrem gespeicherten Local Key besteht. Sonst bleibt die bisherige IP und es erscheint ein Hinweis.
+- Wurde eine Dose neu angelernt und hat zugleich eine neue IP: zuerst den neuen Key laden und übernehmen, dann erneut suchen. Bei Dosen mit dem alten Protokoll 3.1 ist die Prüfung nicht möglich, dort die neue IP von Hand eintragen.
 
 ## 4. Pro Steckdose
 
@@ -110,6 +114,12 @@ ETS_ClearLog($id);             // Schaltprotokoll löschen
 - Debug-Fenster der Instanz zeigt alle Datenpunkte (DPs). Abweichende DP-Nummern für die Messung lassen sich unter „Strommessung“ einstellen.
 
 ## Änderungsprotokoll
+
+**1.4** (27.12.2026)
+- Konfigurator zeigt Local Keys nur noch verdeckt; neue Keys werden in einer eigenen Spalte eingegeben
+- Geänderte IP-Adressen werden erst nach geprüfter Verbindung mit dem gespeicherten Local Key übernommen
+- Access Secret wird nicht mehr gespeichert, ein früher gespeichertes wird beim Update entfernt
+- Keys angelegter Steckdosen werden aus den Cloud-Daten entfernt, neuer Knopf „Cloud-Daten löschen“
 
 **1.3** (20.12.2026)
 - Schaltprotokoll: beim Ausschalten Einschaltdauer und Verbrauch (kWh) in der Zeit, jeweils eigene Spalte; Verbrauch nur bei Dosen mit Strommessung

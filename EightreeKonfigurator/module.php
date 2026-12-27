@@ -13,6 +13,7 @@ class EightreeKonfigurator extends IPSModule
         parent::Create();
         $this->RegisterPropertyString('CloudRegion', 'eu');
         $this->RegisterPropertyString('CloudAccessID', '');
+        // Nur noch registriert, um einen von Version <= 1.3 gespeicherten Wert löschen zu können
         $this->RegisterPropertyString('CloudAccessSecret', '');
         $this->RegisterPropertyInteger('ScanSeconds', 10);
         $this->RegisterPropertyInteger('TargetCategory', 0);
@@ -20,12 +21,25 @@ class EightreeKonfigurator extends IPSModule
 
         $this->RegisterAttributeString('Discovered', '{}');
         $this->RegisterAttributeString('CloudDevices', '{}');
+        $this->RegisterAttributeBoolean('OldCloudKeysRemoved', false);
     }
 
     public function ApplyChanges()
     {
         parent::ApplyChanges();
         $this->SetStatus(IS_ACTIVE);
+        if (IPS_GetKernelRunlevel() === KR_READY) {
+            $this->RemoveOldSecrets();
+        } else {
+            $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        }
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELSTARTED) {
+            $this->RemoveOldSecrets();
+        }
     }
 
     public function GetConfigurationForm()
@@ -65,13 +79,16 @@ class EightreeKonfigurator extends IPSModule
             ];
         }
         $this->WriteAttributeString('Discovered', json_encode($known));
-        $this->UpdateIPsOfExistingInstances($found);
+        $hints = $this->UpdateIPsOfExistingInstances($found);
         $this->UpdateFormField('Devices', 'values', json_encode($this->BuildRows()));
 
         $msg = sprintf('%d Gerät(e) im Netz gefunden.', count($found));
         if (count($found) === 0) {
             $msg .= "\n\nTipps: IP-Symcon muss im selben Netz/VLAN wie die Steckdosen sein. In UniFi ggf. 'Client Device Isolation' und "
                 . "'Multicast and Broadcast Control/Filtering' für das WLAN prüfen. Die Steckdosen senden etwa alle 5 Sekunden.";
+        }
+        if (count($hints) > 0) {
+            $msg .= "\n\n" . implode("\n", $hints);
         }
         if (count($errors) > 0) {
             $msg .= "\n\n" . implode("\n", $errors);
@@ -93,9 +110,26 @@ class EightreeKonfigurator extends IPSModule
             echo 'Fehler: ' . $e->getMessage() . "\n\nHäufige Ursachen: falsches Rechenzentrum (für Deutschland meist 'Mitteleuropa'), App-Konto nicht mit dem Projekt verknüpft, oder Testzeitraum des 'IoT Core'-Dienstes abgelaufen.";
             return;
         }
+        // Keys, die eine angelegte Steckdose bereits hat, gar nicht erst ablegen
+        foreach ($this->ExistingInstances() as $id => $iid) {
+            if (isset($devices[$id]) && $devices[$id]['local_key'] === (string) IPS_GetProperty($iid, 'LocalKey')) {
+                $devices[$id]['local_key'] = '';
+            }
+        }
         $this->WriteAttributeString('CloudDevices', json_encode($devices));
+        $this->UpdateFormField('CloudSecretInput', 'value', '');
         $this->UpdateFormField('Devices', 'values', json_encode($this->BuildRows()));
-        echo sprintf('%d Gerät(e) mit Local Key aus der Tuya-Cloud geladen.', count($devices));
+        echo sprintf('%d Gerät(e) aus der Tuya-Cloud geladen. Das Access Secret wurde nicht gespeichert.', count($devices));
+    }
+
+    /** Löscht alle aus der Tuya-Cloud geladenen Daten. Angelegte Steckdosen behalten ihren Local Key. */
+    public function ClearCloudData()
+    {
+        $this->WriteAttributeString('CloudDevices', '{}');
+        $this->RemoveOldSecrets();
+        $this->UpdateFormField('CloudSecretInput', 'value', '');
+        $this->UpdateFormField('Devices', 'values', json_encode($this->BuildRows()));
+        echo 'Cloud-Daten gelöscht. Angelegte Steckdosen behalten ihren Local Key.';
     }
 
     /** Legt alle angehakten Steckdosen an (bzw. aktualisiert vorhandene). */
@@ -106,14 +140,27 @@ class EightreeKonfigurator extends IPSModule
         $updated = 0;
         $skipped = [];
         $existing = $this->ExistingInstances();
+        $cloud = json_decode($this->ReadAttributeString('CloudDevices'), true) ?: [];
         foreach ($rows as $row) {
             if (empty($row['selected'])) {
                 continue;
             }
             $id = trim((string) ($row['deviceId'] ?? ''));
-            $key = (string) ($row['localKey'] ?? '');
+            $newKey = trim((string) ($row['newKey'] ?? ''));
             $ip = trim((string) ($row['ip'] ?? ''));
             $name = trim((string) ($row['name'] ?? '')) ?: ('Steckdose ' . substr($id, -4));
+            if ($newKey !== '' && !self::IsPlausibleKey($newKey)) {
+                $skipped[] = $name . ' (neuer Local Key ungültig, er muss genau 16 Zeichen haben)';
+                continue;
+            }
+            // Ohne neue Eingabe gilt der gespeicherte Key; die verdeckte Anzeige wird nie ausgewertet
+            $key = $newKey;
+            if ($key === '') {
+                $key = (string) ($cloud[$id]['local_key'] ?? '');
+            }
+            if (strlen($key) !== 16 && isset($existing[$id])) {
+                $key = (string) IPS_GetProperty($existing[$id], 'LocalKey');
+            }
             if ($id === '' || $ip === '' || strlen($key) !== 16) {
                 $skipped[] = $name . ' (IP oder Local Key fehlt)';
                 continue;
@@ -137,6 +184,11 @@ class EightreeKonfigurator extends IPSModule
             IPS_SetProperty($iid, 'Host', $ip);
             IPS_SetProperty($iid, 'Version', $version);
             IPS_ApplyChanges($iid);
+            // Der Key liegt jetzt in der Steckdose und wird hier nicht mehr gebraucht
+            if (isset($cloud[$id])) {
+                $cloud[$id]['local_key'] = '';
+                $this->WriteAttributeString('CloudDevices', json_encode($cloud));
+            }
         }
         $this->UpdateFormField('Devices', 'values', json_encode($this->BuildRows()));
         $msg = sprintf('%d Steckdose(n) angelegt, %d aktualisiert.', $created, $updated);
@@ -165,18 +217,82 @@ class EightreeKonfigurator extends IPSModule
         return $result;
     }
 
-    private function UpdateIPsOfExistingInstances(array $found): void
+    /** Übernimmt geänderte IPs erst nach geprüfter Verbindung. Liefert Hinweise für den Benutzer. */
+    private function UpdateIPsOfExistingInstances(array $found): array
     {
+        $hints = [];
         foreach ($this->ExistingInstances() as $id => $iid) {
-            if (!isset($found[$id]['ip']) || $found[$id]['ip'] === '') {
+            $ip = $found[$id]['ip'] ?? '';
+            $oldIp = trim((string) IPS_GetProperty($iid, 'Host'));
+            if ($ip === '' || $ip === $oldIp) {
                 continue;
             }
-            if (IPS_GetProperty($iid, 'Host') !== $found[$id]['ip']) {
-                $this->SendDebug('IP', sprintf('%s: neue IP %s', IPS_GetName($iid), $found[$id]['ip']), 0);
-                IPS_SetProperty($iid, 'Host', $found[$id]['ip']);
+            $name = IPS_GetName($iid);
+            if (!is_string($ip) || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+                $hint = sprintf('%s: ungültige IP-Adresse gemeldet, bisherige IP %s bleibt.', $name, $oldIp);
+            } elseif (!$this->VerifyDeviceAt((string) $id, $iid, $ip, (string) IPS_GetProperty($iid, 'LocalKey'))) {
+                $hint = sprintf('%s: neue IP %s gemeldet, aber die Prüfung mit dem gespeicherten Local Key ist fehlgeschlagen. Bisherige IP %s bleibt.', $name, $ip, $oldIp);
+            } else {
+                IPS_SetProperty($iid, 'Host', $ip);
                 IPS_ApplyChanges($iid);
+                $this->SendDebug('IP', sprintf('%s: neue IP %s geprüft und übernommen', $name, $ip), 0);
+                $hints[] = sprintf('%s: neue IP %s geprüft und übernommen.', $name, $ip);
+                continue;
+            }
+            $this->SendDebug('IP', $hint, 0);
+            $this->LogMessage($hint, KL_WARNING);
+            $hints[] = $hint;
+        }
+        return $hints;
+    }
+
+    /** Prüft, ob unter der IP ein Gerät antwortet, das den gespeicherten Local Key kennt (schaltet nichts). */
+    private function VerifyDeviceAt(string $id, int $iid, string $ip, string $key): bool
+    {
+        $version = (string) IPS_GetProperty($iid, 'Version');
+        foreach ($version === 'auto' ? ['3.3', '3.4', '3.5'] : [$version] as $v) {
+            try {
+                if ((new TuyaLocalDevice($id, $key, $ip, $v, 2.0))->verifyKey()) {
+                    return true;
+                }
+            } catch (TuyaLocalException $e) {
+                $this->SendDebug('IP-Prüfung (' . $v . ')', $e->getMessage(), 0);
+                if ($e->getCode() === TuyaLocalException::UNREACHABLE) {
+                    break;
+                }
             }
         }
+        return false;
+    }
+
+    /** Entfernt das von Version <= 1.3 gespeicherte Access Secret und nicht mehr benötigte Keys. */
+    private function RemoveOldSecrets(): void
+    {
+        if (!$this->ReadAttributeBoolean('OldCloudKeysRemoved')) {
+            $cloud = json_decode($this->ReadAttributeString('CloudDevices'), true) ?: [];
+            foreach ($this->ExistingInstances() as $id => $iid) {
+                if (isset($cloud[$id]) && strlen((string) IPS_GetProperty($iid, 'LocalKey')) === 16) {
+                    $cloud[$id]['local_key'] = '';
+                }
+            }
+            $this->WriteAttributeString('CloudDevices', json_encode($cloud));
+            $this->WriteAttributeBoolean('OldCloudKeysRemoved', true);
+        }
+        if ($this->ReadPropertyString('CloudAccessSecret') !== '') {
+            IPS_SetProperty($this->InstanceID, 'CloudAccessSecret', '');
+            IPS_ApplyChanges($this->InstanceID);
+        }
+    }
+
+    private static function IsPlausibleKey(string $key): bool
+    {
+        // 16 druckbare Zeichen, keine Platzhalter wie "****************"
+        return preg_match('/^[\x21-\x7e]{16}$/D', $key) === 1 && count(array_unique(str_split($key))) > 1;
+    }
+
+    private static function MaskKey(string $key): string
+    {
+        return strlen($key) === 16 ? 'vorhanden (…' . substr($key, -3) . ')' : 'fehlt';
     }
 
     private function BuildRows(): array
@@ -201,19 +317,26 @@ class EightreeKonfigurator extends IPSModule
             $key = $c['local_key'] ?? '';
             $name = $c['name'] ?? '';
             $version = $d['version'] ?? '';
+            $keyHint = '';
             if ($iid) {
-                $ip = $ip ?: (string) IPS_GetProperty($iid, 'Host');
-                $key = $key ?: (string) IPS_GetProperty($iid, 'LocalKey');
+                // Bei angelegten Dosen gilt die geprüfte IP aus der Instanz, nicht die zuletzt gemeldete
+                $ip = (string) IPS_GetProperty($iid, 'Host') ?: $ip;
+                $storedKey = (string) IPS_GetProperty($iid, 'LocalKey');
+                if (strlen($key) === 16 && $key !== $storedKey) {
+                    $keyHint = ', neuer Key geladen';
+                }
+                $key = $storedKey;
                 $name = $name ?: IPS_GetName($iid);
             }
-            $status = $iid ? sprintf('angelegt (#%d)', $iid) : ($ip === '' ? 'nicht im Netz gefunden' : (strlen($key) === 16 ? 'bereit' : 'Local Key fehlt'));
+            $status = $iid ? sprintf('angelegt (#%d)', $iid) . $keyHint : ($ip === '' ? 'nicht im Netz gefunden' : (strlen($key) === 16 ? 'bereit' : 'Local Key fehlt'));
             $rows[] = [
                 'selected'   => false,
                 'name'       => $name !== '' ? $name : ('Steckdose ' . substr($id, -4)),
                 'deviceId'   => $id,
                 'ip'         => $ip,
                 'version'    => $version,
-                'localKey'   => $key,
+                'keyStatus'  => self::MaskKey($key),
+                'newKey'     => '',
                 'product'    => $c['product_name'] ?? '',
                 'status'     => $status,
                 'rowColor'   => $iid ? '#C0FFC0' : (strlen($key) === 16 && $ip !== '' ? '' : '#FFFFC0'),
